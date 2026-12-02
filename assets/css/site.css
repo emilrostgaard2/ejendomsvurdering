@@ -332,3 +332,8 @@ small{font-size:.875rem}
 .u-chip.u-house{border-style:dashed}
 .u-inp{width:6.5rem;min-height:40px;padding:.35rem .6rem;font-size:.95rem;border-radius:999px}
 .unit[hidden],.unit-row[hidden]{display:none}
+.ac-list.ac-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:.35rem;padding:.5rem}
+.ac-list.ac-grid .ac-hint{grid-column:1/-1;padding:.2rem .3rem .3rem!important}
+.ac-list.ac-grid li[role=option]{border:1px solid var(--line);border-left:1px solid var(--line);border-radius:var(--r);text-align:center;justify-content:center;align-items:center;padding:.55rem .3rem;font-weight:600;color:var(--ink)}
+.ac-list.ac-grid li.on,.ac-list.ac-grid li[role=option]:hover{background:var(--navy);border-color:var(--navy);color:#fff}
+.ac-list[hidden]{display:none!important}
