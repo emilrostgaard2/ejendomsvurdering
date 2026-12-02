@@ -337,3 +337,4 @@ small{font-size:.875rem}
 .ac-list.ac-grid li[role=option]{border:1px solid var(--line);border-left:1px solid var(--line);border-radius:var(--r);text-align:center;justify-content:center;align-items:center;padding:.55rem .3rem;font-weight:600;color:var(--ink)}
 .ac-list.ac-grid li.on,.ac-list.ac-grid li[role=option]:hover{background:var(--navy);border-color:var(--navy);color:#fff}
 .ac-list[hidden]{display:none!important}
+.ac-list.ac-grid.ac-units{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
