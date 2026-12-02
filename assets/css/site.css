@@ -319,3 +319,16 @@ small{font-size:.875rem}
 .ac-pb{color:var(--muted);font-size:.88rem}
 .ac-list .ac-empty{color:var(--muted);cursor:default;font-size:.95rem}
 .lead.ac-on [data-pc]{display:none}
+/* etage/dør-vælger */
+.ac-hint{font:700 .75rem var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:.45rem .85rem .3rem!important;cursor:default!important;border:0!important;background:none!important}
+.ac-tag{font-size:.78rem;color:var(--navy-2);margin-top:.15rem}
+.unit{margin:.7rem 0 0;padding:.85rem .9rem .9rem;background:var(--bg-2);border:1px solid var(--line);border-radius:var(--r2)}
+.unit-q{font-weight:700;color:var(--ink);font-size:.95rem;margin:0 0 .55rem}
+.unit-row{display:flex;flex-wrap:wrap;gap:.4rem}
+.unit-row+.unit-row{margin-top:.6rem;padding-top:.6rem;border-top:1px solid var(--line)}
+.u-chip{font:600 .95rem var(--sans);color:var(--ink);background:#fff;border:2px solid #8796a3;border-radius:999px;padding:.38rem .8rem;cursor:pointer;min-height:40px}
+.u-chip:hover{border-color:var(--navy)}
+.u-chip.on{background:var(--navy);border-color:var(--navy);color:#fff}
+.u-chip.u-house{border-style:dashed}
+.u-inp{width:6.5rem;min-height:40px;padding:.35rem .6rem;font-size:.95rem;border-radius:999px}
+.unit[hidden],.unit-row[hidden]{display:none}

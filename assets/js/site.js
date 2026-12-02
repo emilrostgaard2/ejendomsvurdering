@@ -210,33 +210,94 @@
     return function () { stopped = true; clearTimeout(t); input.setAttribute('placeholder', base); };
   }
 
-  /* ---------- adresseforslag (GSearch) ---------- */
+  /* ---------- adresseforslag: vej -> husnummer -> etage/dør ---------- */
   function initAC(box, $) {
     var input = $('adresse'), list = box.querySelector('.ac-list');
     if (!input || !list || !window.fetch) return;
     box.classList.add('ac-on');
-    var items = [], idx = -1, timer = null, ctrl = null, lastQ = '';
+    var items = [], idx = -1, timer = null, ctrl = null, lastQ = '', vej = null; /* vej = valgt vej {navn, postnr, by} */
     var esc = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
 
-    function parse(o) {
+    /* etage/dør-vælger lige under adressefeltet */
+    var unit = document.createElement('div');
+    unit.className = 'unit'; unit.hidden = true;
+    unit.innerHTML = '<p class="unit-q">Bor du i lejlighed? Vælg etage og dør</p>' +
+      '<div class="unit-row" data-u="etage" role="group" aria-label="Etage">' +
+      ['Hus – ingen etage', 'kl.', 'st.', '1.', '2.', '3.', '4.', '5.', '6.', '7.'].map(function (t, i) {
+        return '<button type="button" class="u-chip' + (i === 0 ? ' u-house' : '') + '" data-v="' + (i === 0 ? '' : t) + '">' + t + '</button>'; }).join('') +
+      '</div><div class="unit-row" data-u="doer" role="group" aria-label="Dør" hidden>' +
+      ['tv.', 'th.', 'mf.'].map(function (t) { return '<button type="button" class="u-chip" data-v="' + t + '">' + t + '</button>'; }).join('') +
+      '<input class="inp u-inp" type="text" inputmode="text" maxlength="5" placeholder="Andet" aria-label="Anden dørbetegnelse"></div>';
+    input.closest('.fld').appendChild(unit);
+    var baseStreet = '';
+
+    function setUnit(etage, doer) {
+      $('etage').value = etage || ''; $('doer').value = doer || '';
+      var u = [etage, doer].filter(Boolean).join(' ');
+      input.value = baseStreet + (u ? ', ' + u : '');
+    }
+    unit.addEventListener('click', function (e) {
+      var b = e.target.closest('.u-chip'); if (!b) return;
+      var row = b.parentNode, kind = row.getAttribute('data-u');
+      row.querySelectorAll('.u-chip').forEach(function (x) { x.classList.toggle('on', x === b); });
+      if (kind === 'etage') {
+        var v = b.getAttribute('data-v');
+        setUnit(v, '');
+        var dr = unit.querySelector('[data-u="doer"]');
+        dr.querySelectorAll('.u-chip').forEach(function (x) { x.classList.remove('on'); });
+        dr.hidden = !v;
+        if (!v) { unit.hidden = true; var nb = box.querySelector('[data-next]'); if (nb) nb.focus(); }
+      } else {
+        setUnit($('etage').value, b.getAttribute('data-v'));
+        unit.hidden = true; var nb2 = box.querySelector('[data-next]'); if (nb2) nb2.focus();
+      }
+    });
+    unit.querySelector('.u-inp').addEventListener('input', function () { setUnit($('etage').value, this.value.trim()); });
+    unit.querySelector('.u-inp').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); unit.hidden = true; var nb = box.querySelector('[data-next]'); if (nb) nb.focus(); } });
+    function showUnit() {
+      unit.hidden = false;
+      unit.querySelectorAll('.u-chip').forEach(function (x) { x.classList.remove('on'); });
+      unit.querySelector('[data-u="doer"]').hidden = true;
+      unit.querySelector('.u-inp').value = '';
+    }
+
+    function splitUnit(q) {
+      var m = q.match(/^(.*?\d+\s*[a-zA-Z]?)\s*,?\s*(kl|st|\d{1,2})\.?\s*(?:sal)?\s*,?\s*(tv|th|mf|\d{1,4})?\.?\s*$/i);
+      if (!m || !/\d/.test(m[1]) || m[1].trim() === q.trim()) return { q: q, etage: '', doer: '' };
+      var e = m[2].toLowerCase(); e = (e === 'kl' || e === 'st') ? e + '.' : e + '.';
+      var d = (m[3] || '').toLowerCase(); if (/^(tv|th|mf)$/.test(d)) d += '.';
+      return { q: m[1].trim(), etage: e, doer: d };
+    }
+    function parseGS(o) {
       var label = o.visningstekst || o.betegnelse || '';
       var m = label.match(/^(.*?),\s*(?:([^,]*?),\s*)?(\d{4})\s+(.+)$/);
       var street = m ? (m[2] ? m[1] + ', ' + m[2] : m[1]) : label;
-      return {
-        label: label, street: street,
-        postnr: String(o.postnummer || (m && m[3]) || ''),
-        by: o.postnummernavn || (m && m[4]) || '',
-        vejnavn: o.vejnavn || '', husnr: o.husnummer || o.husnummertekst || '',
-        etage: o.etagebetegnelse || o.etage || '', doer: o.doerbetegnelse || o.doer || '',
-        kommunekode: o.kommunekode || '', id: o.id || o.adresseid || ''
-      };
+      return { label: label, street: street, postnr: String(o.postnummer || (m && m[3]) || ''), by: o.postnummernavn || (m && m[4]) || '',
+        vejnavn: o.vejnavn || '', husnr: o.husnummer || o.husnummertekst || '', etage: o.etagebetegnelse || o.etage || '',
+        doer: o.doerbetegnelse || o.doer || '', kommunekode: o.kommunekode || '', id: o.id || o.adresseid || '', kind: 'adr' };
     }
+    function parsePhoton(f) {
+      var p = f.properties || {};
+      if (p.countrycode && p.countrycode !== 'DK') return null;
+      var hn = p.housenumber || '';
+      var navn = p.street || (p.osm_key === 'highway' ? p.name : '');
+      if (!navn) return null;
+      var city = p.city || p.district || p.locality || p.county || '';
+      var pc = String(p.postcode || '').replace(/\D/g, '').slice(0, 4);
+      var street = navn + (hn ? ' ' + hn : '');
+      return { label: street + '|' + pc, street: street, postnr: pc, by: city, vejnavn: navn, husnr: hn, etage: '', doer: '', kommunekode: '', id: '', kind: hn ? 'hus' : 'vej' };
+    }
+
     function close() { list.hidden = true; input.setAttribute('aria-expanded', 'false'); idx = -1; input.removeAttribute('aria-activedescendant'); }
-    function render(q) {
-      if (!items.length) { list.innerHTML = '<li class="ac-empty">Ingen adresser fundet. Prøv fx “' + esc(q) + ' 12”.</li>'; list.hidden = false; return; }
-      var re = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').split(/\s+/).filter(Boolean).join('|') + ')', 'gi');
-      list.innerHTML = items.map(function (a, n) {
-        return '<li role="option" id="' + list.id + '-' + n + '" data-i="' + n + '"><span class="ac-st">' + esc(a.street).replace(re, '<b>$1</b>') + '</span><span class="ac-pb">' + esc(a.postnr + ' ' + a.by) + '</span></li>';
+    function render(q, hint) {
+      if (!items.length) { list.innerHTML = '<li class="ac-empty">' + (hint || 'Ingen adresser fundet. Prøv fx “' + esc(q) + ' 12”.') + '</li>'; list.hidden = false; return; }
+      var words = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').split(/[\s,]+/).filter(Boolean);
+      var re = words.length ? new RegExp('(' + words.join('|') + ')', 'gi') : null;
+      var head = hint ? '<li class="ac-hint" aria-hidden="true">' + hint + '</li>' : '';
+      list.innerHTML = head + items.map(function (a, n) {
+        var st = esc(a.street); if (re) st = st.replace(re, '<b>$1</b>');
+        var tag = a.kind === 'vej' ? '<span class="ac-tag">Vej – vælg og skriv husnummer</span>' : '';
+        return '<li role="option" id="' + list.id + '-' + n + '" data-i="' + n + '"><span class="ac-st">' + st + '</span><span class="ac-pb">' + esc((a.postnr + ' ' + a.by).trim()) + '</span>' + tag + '</li>';
       }).join('');
       list.hidden = false; input.setAttribute('aria-expanded', 'true');
     }
@@ -246,63 +307,89 @@
       idx = n;
       if (lis[n]) { input.setAttribute('aria-activedescendant', lis[n].id); lis[n].scrollIntoView({ block: 'nearest' }); }
     }
-    function pick(n) {
-      var a = items[n]; if (!a) return;
-      input.value = a.street; $('postnr').value = a.postnr; $('by').value = a.by;
-      ['vejnavn', 'husnr', 'etage', 'doer', 'kommunekode'].forEach(function (k) { $(k).value = a[k] || ''; });
+    function fill(a) {
+      $('postnr').value = a.postnr; $('by').value = a.by;
+      ['vejnavn', 'husnr', 'kommunekode'].forEach(function (k) { $(k).value = a[k] || ''; });
       $('adresse_id').value = a.id || '';
       input.classList.remove('bad'); var em = box.querySelector('[data-err="adresse"]'); if (em) em.classList.remove('on');
+    }
+    function pick(n) {
+      var a = items[n]; if (!a) return;
       close();
-      if (!/\d/.test(a.street)) { input.focus(); input.value = a.street + ' '; return; } /* vej uden husnr.: skriv videre */
-      var nb = box.querySelector('[data-next]'); if (nb) nb.focus();
+      if (a.kind === 'vej') {               /* vej valgt: skriv husnummer */
+        vej = { navn: a.vejnavn, postnr: a.postnr, by: a.by };
+        input.value = a.vejnavn + ' '; input.focus();
+        list.innerHTML = '<li class="ac-empty">Skriv husnummeret på ' + esc(a.vejnavn) + (a.by ? ' i ' + esc(a.by) : '') + '</li>'; list.hidden = false;
+        return;
+      }
+      fill(a);
+      baseStreet = a.street;
+      if (a.kind === 'adr' && (a.etage || a.doer)) { $('etage').value = a.etage; $('doer').value = a.doer; input.value = a.street; unit.hidden = true; }
+      else if (a.pendingUnit && (a.pendingUnit.etage || a.pendingUnit.doer)) { setUnit(a.pendingUnit.etage, a.pendingUnit.doer); unit.hidden = true; }
+      else { setUnit('', ''); showUnit(); }
+      if (unit.hidden) { var nb = box.querySelector('[data-next]'); if (nb) nb.focus(); }
     }
-    function photonParse(f) {
-      var p = f.properties || {};
-      if (p.countrycode && p.countrycode !== 'DK') return null;
-      var hn = p.housenumber || '';
-      var street = p.street ? (p.street + (hn ? ' ' + hn : '')) : (p.osm_key === 'highway' ? p.name : '');
-      if (!street) return null;
-      var city = p.city || p.district || p.locality || '';
-      return { label: street + ', ' + (p.postcode || '') + ' ' + city, street: street, postnr: String(p.postcode || '').replace(/\D/g, '').slice(0, 4),
-               by: city, vejnavn: p.street || p.name || '', husnr: hn, etage: '', doer: '', kommunekode: '', id: '' };
-    }
-    function search(q) {
+
+    function search(raw) {
       if (ctrl) ctrl.abort();
       ctrl = window.AbortController ? new AbortController() : null;
+      var sp = splitUnit(raw), q = sp.q, hasNum = /\d/.test(q);
       var opts = { signal: ctrl ? ctrl.signal : undefined }, url;
-      if (GS_TOKEN) { url = GS_URL + '?q=' + encodeURIComponent(q) + '&limit=8'; opts.headers = { token: GS_TOKEN }; }
-      else { url = PHOTON_URL + '?q=' + encodeURIComponent(q) + '&limit=12&bbox=7.9,54.5,15.3,57.9'; }
+      if (GS_TOKEN) { url = GS_URL + '?q=' + encodeURIComponent(raw) + '&limit=10'; opts.headers = { token: GS_TOKEN }; }
+      else {
+        var qq = q + (vej && vej.by && q.toLowerCase().indexOf(vej.navn.toLowerCase()) === 0 ? ' ' + vej.by : '');
+        url = PHOTON_URL + '?q=' + encodeURIComponent(qq) + '&limit=' + (hasNum ? 20 : 15) + '&bbox=7.9,54.5,15.3,57.9' + (hasNum ? '&layer=house' : '&layer=street');
+      }
       fetch(url, opts)
         .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(function (d) {
-          if (q !== lastQ) return;
-          var raw = GS_TOKEN ? (Array.isArray(d) ? d.map(parse) : []) : ((d && d.features) || []).map(photonParse);
+          if (raw !== lastQ) return;
+          var res = GS_TOKEN ? (Array.isArray(d) ? d.map(parseGS) : []) : ((d && d.features) || []).map(parsePhoton);
           var seen = {};
-          items = raw.filter(function (a) { if (!a || !a.label || seen[a.label]) return false; seen[a.label] = 1; return true; });
-          /* adresser med husnummer først, derefter veje */
-          items.sort(function (a, b) { return (b.husnr ? 1 : 0) - (a.husnr ? 1 : 0); });
-          items = items.slice(0, 8);
-          render(q); if (items.length) mark(0);
+          res = res.filter(function (a) { if (!a || seen[a.label]) return false; seen[a.label] = 1; return true; });
+          if (!GS_TOKEN && hasNum) {
+            var num = (q.match(/(\d+\s*[a-zA-Z]?)\s*$/) || [])[1];
+            num = num ? num.replace(/\s+/g, '').toUpperCase() : '';
+            res = res.filter(function (a) { return a.kind === 'hus'; });
+            if (vej) res = res.filter(function (a) { return a.vejnavn.toLowerCase() === vej.navn.toLowerCase() && (!vej.postnr || a.postnr === vej.postnr); });
+            /* husnumre der starter med det skrevne tal først, i talorden */
+            res.sort(function (a, b) {
+              var A = a.husnr.toUpperCase(), B = b.husnr.toUpperCase();
+              var pa = num && A.indexOf(num) === 0 ? 0 : 1, pb = num && B.indexOf(num) === 0 ? 0 : 1;
+              return pa - pb || (parseInt(A, 10) - parseInt(B, 10)) || A.localeCompare(B);
+            });
+            /* findes nummeret ikke i kortdata, men vejen er valgt: brug det skrevne */
+            if (vej && num && !res.some(function (a) { return a.husnr.toUpperCase() === num; })) {
+              res.unshift({ label: 'x', street: vej.navn + ' ' + num, postnr: vej.postnr, by: vej.by, vejnavn: vej.navn, husnr: num, kind: 'hus', etage: '', doer: '', kommunekode: '', id: '' });
+            }
+          }
+          if (sp.etage || sp.doer) res.forEach(function (a) { a.pendingUnit = { etage: sp.etage, doer: sp.doer }; });
+          items = res.slice(0, 8);
+          var hint = !hasNum && items.length ? 'Vælg vejen – og skriv derefter husnummer' : '';
+          render(raw, hint); if (items.length) mark(0);
         })
         .catch(function (e) { if (e && e.name === 'AbortError') return; box.classList.remove('ac-on'); close(); });
     }
     input.addEventListener('input', function () {
-      $('postnr').value = ''; $('by').value = ''; $('adresse_id').value = '';
+      $('postnr').value = ''; $('by').value = ''; $('adresse_id').value = ''; $('etage').value = ''; $('doer').value = '';
+      unit.hidden = true;
       var q = input.value.trim(); lastQ = q;
+      if (vej && q.toLowerCase().indexOf(vej.navn.toLowerCase()) !== 0) vej = null;
       clearTimeout(timer);
       if (q.length < 2) { close(); return; }
-      timer = setTimeout(function () { search(q); }, 140);
+      timer = setTimeout(function () { search(q); }, 150);
     });
     input.addEventListener('keydown', function (e) {
       if (list.hidden) return;
       var n = list.querySelectorAll('[role=option]').length;
+      if (!n) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); mark((idx + 1) % n); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); mark((idx - 1 + n) % n); }
       else if (e.key === 'Enter' && idx > -1) { e.preventDefault(); e.stopImmediatePropagation(); pick(idx); }
       else if (e.key === 'Escape') { close(); }
     });
     list.addEventListener('mousedown', function (e) { var li = e.target.closest('[data-i]'); if (li) { e.preventDefault(); pick(+li.getAttribute('data-i')); } });
-    input.addEventListener('blur', function () { setTimeout(close, 120); });
+    input.addEventListener('blur', function () { setTimeout(function () { if (document.activeElement !== input) close(); }, 150); });
   }
 
   /* ---------- beregner: ejendomsværdiskat + grundskyld ---------- */
